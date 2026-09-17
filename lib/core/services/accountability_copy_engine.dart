@@ -42,7 +42,7 @@ class AccountabilityCopyEngine {
     int? weakSubjectGapDays,
   }) {
     final hour = scheduledAt.hour;
-    if (hour < 5 || hour >= 23) return null;
+    if (hour < 6 || hour >= 22) return null;
 
     final daysLeft = examDate.difference(scheduledAt).inDays;
     final progress =
@@ -94,8 +94,8 @@ class AccountabilityCopyEngine {
     }
 
     if (progress <= 0.0) {
-      if (isWeekend && hour < 12) return weekendWarrior;
-      if (hour < 12) return morningFuel;
+      if (isWeekend && hour < 10) return weekendWarrior;
+      if (hour < 10) return morningFuel;
       if (hour >= 18) return eveningAccountability;
       return brutalQuotes;
     }

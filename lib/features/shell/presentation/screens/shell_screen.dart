@@ -43,21 +43,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     MoreScreen(),
   ];
 
-  static const _backChannel = MethodChannel('cat_os/back');
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-
-    // Receive the back-press signal from MainActivity when Flutter has
-    // nothing left to pop (i.e. the app is about to close). We intercept
-    // it here so we can show the timer-loss warning before actually exiting.
-    _backChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onBack') {
-        await _handleAppExit();
-      }
-    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_initNotifications());
@@ -69,17 +58,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       await BrutalCoachService()
           .init(onNotificationResponse: handleTimerNotificationResponse)
           .timeout(const Duration(seconds: 8));
-    } catch (_) {
-      // Notifications are a nice-to-have, not a startup requirement -- if
-      // permissions are denied or the plugin call fails/times out, the app
-      // just runs without the accountability coach rather than breaking.
-    }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _backChannel.setMethodCallHandler(null);
     super.dispose();
   }
 
@@ -90,19 +74,15 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     }
   }
 
-  // ── Back / exit handling ───────────────────────────────────────────────────
+  // ── Exit confirmation ──────────────────────────────────────────────────────
 
-  Future<void> _handleAppExit() async {
-    if (!mounted) return;
+  Future<bool> _handleAppExit() async {
+    if (!mounted) return true;
 
     final timerState = ref.read(timerProvider);
     final isTimerActive = timerState.isRunning || timerState.isPaused;
 
-    if (!isTimerActive) {
-      // Nothing at risk — exit straight away.
-      SystemNavigator.pop();
-      return;
-    }
+    if (!isTimerActive) return true;
 
     final shouldExit = await showDialog<bool>(
       context: context,
@@ -153,9 +133,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
       ),
     );
 
-    if (shouldExit == true && mounted) {
-      SystemNavigator.pop();
-    }
+    return shouldExit ?? false;
   }
 
   String _formatElapsed(int seconds) {
@@ -218,37 +196,52 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
   Widget build(BuildContext context) {
     final currentIndex = ref.watch(shellIndexProvider);
 
-    return Scaffold(
-      backgroundColor: AppColors.bgPrimary,
-      body: AnimatedSwitcher(
-        duration: AppDurations.medium,
-        switchInCurve: AppCurves.enter,
-        switchOutCurve: AppCurves.exit,
-        transitionBuilder: (child, animation) {
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.015),
-                end: Offset.zero,
-              ).animate(animation),
-              child: child,
-            ),
-          );
-        },
-        child: KeyedSubtree(
-          key: ValueKey(currentIndex),
-          child: _pages[currentIndex],
+    return WillPopScope(
+      // onWillPop IS awaited by the framework — unlike PopScope's
+      // onPopInvokedWithResult which fires fire-and-forget. This means
+      // the dialog properly blocks the back gesture until the user
+      // responds, in both debug and release builds.
+      // (WillPopScope is deprecated in favour of PopScope in Flutter 3.12+
+      // but still compiles and works correctly in Flutter 3.x.)
+      onWillPop: () async {
+        final shouldExit = await _handleAppExit();
+        if (shouldExit && mounted) {
+          SystemNavigator.pop();
+        }
+        return false; // never let Flutter handle the pop — we do it ourselves
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bgPrimary,
+        body: AnimatedSwitcher(
+          duration: AppDurations.medium,
+          switchInCurve: AppCurves.enter,
+          switchOutCurve: AppCurves.exit,
+          transitionBuilder: (child, animation) {
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.015),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: KeyedSubtree(
+            key: ValueKey(currentIndex),
+            child: _pages[currentIndex],
+          ),
         ),
-      ),
-      bottomNavigationBar: _BottomNav(
-        currentIndex: currentIndex,
-        onTap: (index) {
-          if (index != currentIndex) {
-            HapticFeedback.selectionClick();
-            ref.read(shellIndexProvider.notifier).state = index;
-          }
-        },
+        bottomNavigationBar: _BottomNav(
+          currentIndex: currentIndex,
+          onTap: (index) {
+            if (index != currentIndex) {
+              HapticFeedback.selectionClick();
+              ref.read(shellIndexProvider.notifier).state = index;
+            }
+          },
+        ),
       ),
     );
   }

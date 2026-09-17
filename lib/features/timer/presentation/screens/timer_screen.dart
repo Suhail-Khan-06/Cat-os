@@ -863,13 +863,21 @@ class _PostSessionPayoffSheetState
         (todayTotalSeconds / targetSeconds).clamp(0.0, 1.0);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.xl,
         AppSpacing.xl,
         AppSpacing.xl,
-        AppSpacing.xxl,
+        // When the keyboard is up, viewInsets.bottom gives the keyboard
+        // height. Adding it here pushes the sheet content up so the
+        // TextField stays above the keyboard instead of being hidden under it.
+        AppSpacing.xxl + MediaQuery.of(context).viewInsets.bottom,
       ),
-      child: Column(
+      child: SingleChildScrollView(
+        // Lets the user scroll to the note field when the keyboard is open
+        // without the bottom of the sheet being clipped. reverse: false so
+        // the header stays at the top and the note field scrolls into view.
+        physics: const BouncingScrollPhysics(),
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -980,6 +988,20 @@ class _PostSessionPayoffSheetState
           TextField(
             controller: _noteController,
             maxLines: 2,
+            autofocus: false,
+            // When the user taps the note field, the keyboard appears and
+            // viewInsets.bottom changes — that triggers a rebuild of this
+            // widget (since it reads MediaQuery.of(context).viewInsets.bottom
+            // for padding), which pushes the content up automatically.
+            onTap: () {
+              // Small delay so the keyboard is fully up before we try to
+              // ensure the field is visible. Without this, the scroll
+              // position is calculated before the keyboard inset is applied
+              // and the field can still end up partially hidden.
+              Future.delayed(const Duration(milliseconds: 300), () {
+                if (mounted) setState(() {});
+              });
+            },
             style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.textPrimary),
             decoration: InputDecoration(
               hintText: 'Add a quick note (optional)',
@@ -1004,6 +1026,7 @@ class _PostSessionPayoffSheetState
             ),
           ),
         ],
+        ),
       ),
     );
   }

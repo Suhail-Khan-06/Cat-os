@@ -289,6 +289,30 @@ class BrutalCoachService {
   }
 
   // ── Schedule native alarms ─────────────────────────────────────────────────
+  //
+  // Slot-based scheduling: divide 6am–10pm into 4 named windows, place one
+  // notification at a random minute inside each. This guarantees coverage
+  // across the whole day regardless of when the app is backgrounded — no more
+  // 4 notifications clustered in the next 3 hours because the user happened
+  // to switch apps at 9am.
+  //
+  // Each slot fires at a different random minute every day so the timing never
+  // becomes predictable (predictable = ignored). The morning slot is the only
+  // one that gets the preferred-hour nudge, giving one precisely-timed push
+  // per day right before the user's usual study start.
+  //
+  //   Slot 0 — Morning    06:00–09:59
+  //   Slot 1 — Midday     10:00–13:59
+  //   Slot 2 — Afternoon  14:00–17:59
+  //   Slot 3 — Evening    18:00–21:59  (last fire no later than 21:59)
+
+  static const List<(int, int)> _slots = [
+    (6, 9),
+    (10, 13),
+    (14, 17),
+    (18, 21),
+  ];
+
   Future<void> _armAmbushNotifs({
     required int startHour,
     required int endHour,
@@ -300,57 +324,53 @@ class BrutalCoachService {
     CatSubject? weakSubject,
     int? weakSubjectGapDays,
   }) async {
-    var now = DateTime.now();
-    var startOfWindow = DateTime(now.year, now.month, now.day, startHour, 0);
-    var endOfWindow = DateTime(now.year, now.month, now.day, endHour, 0);
+    final now = DateTime.now();
+    int notifIndex = 0;
 
-    // Phase 2, Rule 1: never send before 5am or after 11pm, regardless of
-    // how the user has configured quiet hours -- the window clamps to that
-    // range rather than trusting settings alone to respect it.
-    final earliestAllowed = DateTime(now.year, now.month, now.day, 6, 0);
-    final latestAllowed = DateTime(now.year, now.month, now.day, 22, 0);
-    if (startOfWindow.isBefore(earliestAllowed))
-      startOfWindow = earliestAllowed;
-    if (endOfWindow.isAfter(latestAllowed)) endOfWindow = latestAllowed;
+    for (int s = 0; s < _slots.length; s++) {
+      final slotStartH = _slots[s].$1;
+      final slotEndH = _slots[s].$2;
 
-    // If we're currently inside quiet hours (before the window opens),
-    // don't backdate notifications to now -- start counting from when the
-    // window opens instead.
-    if (now.isBefore(startOfWindow)) {
-      now = startOfWindow;
-    }
+      final slotStart = DateTime(now.year, now.month, now.day, slotStartH, 0);
+      final slotEnd = DateTime(now.year, now.month, now.day, slotEndH, 59);
 
-    const int minSpacingMins = 15;
+      // Entire slot already passed — skip.
+      if (now.isAfter(slotEnd)) continue;
 
-    // "Perfect time to push": if we know roughly when this person usually
-    // starts studying and that time hasn't passed yet today, aim the first
-    // reminder ~20 min before it -- a nudge right before your usual study
-    // time is far more useful than one at a random hour. Falls back to the
-    // old random-offset behavior when we don't have enough history yet, or
-    // the preferred hour is outside today's active window.
-    int cumulativeOffset = 20 + _random.nextInt(40);
+      // Slot is outside user quiet hours — skip.
+      if (slotEndH <= startHour || slotStartH >= endHour) continue;
 
-    if (preferredHour != null) {
-      final preferredTime =
-          DateTime(now.year, now.month, now.day, preferredHour, 0)
-              .subtract(const Duration(minutes: 20));
+      // Pick a random time inside the slot.
+      final slotMinutes = slotEnd.difference(slotStart).inMinutes; // ~239
+      var scheduledAt =
+          slotStart.add(Duration(minutes: _random.nextInt(slotMinutes)));
 
-      if (preferredTime.isAfter(now) && preferredTime.isBefore(endOfWindow)) {
-        cumulativeOffset = preferredTime.difference(now).inMinutes;
+      // Morning slot only: if we know the user's preferred start hour and it
+      // falls inside this slot and hasn't passed yet, anchor the notification
+      // ~20 min before that hour (±5 min jitter) for a targeted daily push.
+      if (s == 0 && preferredHour != null) {
+        final anchor = DateTime(now.year, now.month, now.day, preferredHour, 0)
+            .subtract(const Duration(minutes: 20))
+            .add(Duration(minutes: _random.nextInt(11))); // 0–10 min jitter
+
+        if (anchor.isAfter(now) &&
+            anchor.isAfter(slotStart) &&
+            anchor.isBefore(slotEnd)) {
+          scheduledAt = anchor;
+        }
       }
-    }
 
-    for (int i = 0; i < 20; i++) {
-      final targetScheduleTime = now.add(Duration(minutes: cumulativeOffset));
+      // Chosen time already passed (random landed in the past part of slot).
+      // Push to a random time in the remaining window instead.
+      if (!scheduledAt.isAfter(now)) {
+        final remaining = slotEnd.difference(now).inMinutes;
+        if (remaining < 5) continue;
+        scheduledAt =
+            now.add(Duration(minutes: 5 + _random.nextInt(remaining - 4)));
+      }
 
-      if (targetScheduleTime.isAfter(endOfWindow)) break;
-
-      // Phase 2: content is built fresh for THIS notification's own
-      // scheduled moment -- its time slot, days-to-CAT from that moment,
-      // and today's progress/streak/subject-gap snapshot -- rather than one
-      // shuffled quote reused with a bolted-on suffix for all four.
       final copy = AccountabilityCopyEngine.build(
-        scheduledAt: targetScheduleTime,
+        scheduledAt: scheduledAt,
         examDate: examDate,
         currentSeconds: currentSeconds,
         targetSeconds: targetSeconds,
@@ -359,53 +379,46 @@ class BrutalCoachService {
         weakSubjectGapDays: weakSubjectGapDays,
       );
 
-      // Null means this slot fell outside 5am-11pm after all (can happen
-      // near the edges of a user-widened quiet-hours window) -- skip
-      // posting but keep spacing so the next iteration still lands right.
-      if (copy != null) {
-        const androidDetails = AndroidNotificationDetails(
-          'cat_os_brutal_coach',
-          'Brutal Coach',
-          channelDescription: 'Daily accountability updates for CAT',
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: true,
-          enableVibration: true,
-          groupKey: 'cat_os_coach_group',
-          styleInformation: BigTextStyleInformation(
-            '',
-            htmlFormatBigText: false,
-            contentTitle: '',
-            summaryText: 'CAT OS Accountability',
-          ),
-          category: AndroidNotificationCategory.reminder,
+      if (copy == null) continue;
+
+      const androidDetails = AndroidNotificationDetails(
+        'cat_os_brutal_coach',
+        'Brutal Coach',
+        channelDescription: 'Daily accountability updates for CAT',
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+        groupKey: 'cat_os_coach_group',
+        styleInformation: BigTextStyleInformation(
+          '',
+          htmlFormatBigText: false,
+          contentTitle: '',
+          summaryText: 'CAT OS Accountability',
+        ),
+        category: AndroidNotificationCategory.reminder,
+      );
+
+      try {
+        await _plugin.zonedSchedule(
+          id: 9000 + notifIndex,
+          title: copy.title,
+          body: copy.body,
+          scheduledDate: tz.TZDateTime.from(scheduledAt, tz.local),
+          notificationDetails:
+              const NotificationDetails(android: androidDetails),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         );
-
-        try {
-          await _plugin.zonedSchedule(
-            id: 9000 + i,
-            title: copy.title,
-            body: copy.body,
-            scheduledDate: tz.TZDateTime.from(targetScheduleTime, tz.local),
-            notificationDetails:
-                const NotificationDetails(android: androidDetails),
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          );
-          // Log the schedule so the in-app notification center can show
-          // "Reminder set for 6:40 PM" upcoming entries, not just what's
-          // already fired.
-          await NotificationLogService().log(NotificationLogEntry(
-            title: copy.title,
-            body: copy.body,
-            time: targetScheduleTime,
-            kind: NotificationLogKind.scheduled,
-          ));
-        } catch (e) {
-          debugPrint('Exact alarm permission denied. Skipping: $e');
-        }
+        await NotificationLogService().log(NotificationLogEntry(
+          title: copy.title,
+          body: copy.body,
+          time: scheduledAt,
+          kind: NotificationLogKind.scheduled,
+        ));
+        notifIndex++;
+      } catch (e) {
+        debugPrint('Exact alarm permission denied for slot $s: $e');
       }
-
-      cumulativeOffset += minSpacingMins + _random.nextInt(6);
     }
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/app_globals.dart';
@@ -59,22 +60,20 @@ class TimerNotifier extends StateNotifier<TimerState>
     with WidgetsBindingObserver {
   TimerNotifier() : super(TimerState.initial()) {
     WidgetsBinding.instance.addObserver(this);
+    _restoreIfRunning();
   }
 
-  DateTime? get startedAt => state.startedAt;
-  Timer? _timer;
+  // ── Persistence keys ───────────────────────────────────────────────────────
+  static const _kIsActive = 'timer_is_active';
+  static const _kIsPaused = 'timer_is_paused';
+  static const _kSubject = 'timer_subject';
+  static const _kGoal = 'timer_goal';
+  static const _kStartedAt = 'timer_started_at';
+  static const _kAccumulated = 'timer_accumulated';
 
-  // ── Wall-clock elapsed tracking ────────────────────────────────────────
-  // The old approach incremented elapsedSeconds by 1 on every Timer.periodic
-  // tick, then ALSO added the full backgrounded-to-resumed wall-clock gap on
-  // resume. Dart's periodic timers keep firing for a while after the app is
-  // backgrounded, so those two mechanisms overlapped and double-counted --
-  // the in-app clock jumped ahead of the notification's Chronometer, which
-  // is anchored to a real timestamp and can't drift. Now the tick only reads
-  // the wall clock; there is exactly one source of truth and the two
-  // displays always agree.
-  int _accumulatedSeconds = 0; // completed run segments, before this one
-  DateTime? _segmentStartedAt; // wall clock at the start of the current run
+  // ── Wall-clock elapsed tracking ────────────────────────────────────────────
+  int _accumulatedSeconds = 0;
+  DateTime? _segmentStartedAt;
 
   int get _computedElapsed => _segmentStartedAt == null
       ? _accumulatedSeconds
@@ -87,6 +86,98 @@ class TimerNotifier extends StateNotifier<TimerState>
       state = state.copyWith(elapsedSeconds: _computedElapsed);
     });
   }
+
+  Timer? _timer;
+
+  // ── Restore persisted timer on cold launch ─────────────────────────────────
+  Future<void> _restoreIfRunning() async {
+    final prefs = await SharedPreferences.getInstance();
+    final isActive = prefs.getBool(_kIsActive) ?? false;
+    if (!isActive) return;
+
+    final isPaused = prefs.getBool(_kIsPaused) ?? false;
+    final subjectName = prefs.getString(_kSubject);
+    final goalSeconds = prefs.getInt(_kGoal) ?? 45 * 60;
+    final startedAtMs = prefs.getInt(_kStartedAt);
+    final accumulated = prefs.getInt(_kAccumulated) ?? 0;
+
+    if (subjectName == null || startedAtMs == null) return;
+
+    final subject = CatSubject.values.firstWhere(
+      (s) => s.shortName == subjectName,
+      orElse: () => CatSubject.quantitative,
+    );
+
+    _accumulatedSeconds = accumulated;
+
+    final startedAt = DateTime.fromMillisecondsSinceEpoch(startedAtMs);
+
+    if (!isPaused) {
+      // App was killed while running — compute how long it was gone and
+      // bank those seconds so the clock resumes at the right value.
+      final segmentStartMs = startedAtMs + (accumulated * 1000);
+      final goneSeconds = DateTime.now()
+          .difference(DateTime.fromMillisecondsSinceEpoch(segmentStartMs))
+          .inSeconds;
+      _accumulatedSeconds = accumulated + goneSeconds;
+      _segmentStartedAt = DateTime.now();
+    }
+
+    state = state.copyWith(
+      isRunning: !isPaused,
+      isPaused: isPaused,
+      selectedSubject: subject,
+      sessionGoalSeconds: goalSeconds,
+      startedAt: startedAt,
+      elapsedSeconds: _computedElapsed,
+    );
+
+    if (!isPaused) {
+      _startTicking();
+      // Re-post the notification so the shade shows the correct state after
+      // the app was killed and relaunched. Anchor to computed elapsed so
+      // the Chronometer reflects actual study time, not time since kill.
+      unawaited(TimerNotificationService().showRunning(
+        subjectLabel: subject.fullName,
+        startedAt: DateTime.now().subtract(
+          Duration(seconds: _accumulatedSeconds),
+        ),
+      ));
+    } else {
+      unawaited(TimerNotificationService().showPaused(
+        subjectLabel: subject.fullName,
+        elapsedSeconds: _accumulatedSeconds,
+      ));
+    }
+  }
+
+  Future<void> _persist() async {
+    final prefs = await SharedPreferences.getInstance();
+    final s = state;
+    if (!s.isRunning && !s.isPaused) {
+      await _clearPersistedState();
+      return;
+    }
+    await prefs.setBool(_kIsActive, true);
+    await prefs.setBool(_kIsPaused, s.isPaused);
+    await prefs.setString(_kSubject, s.selectedSubject?.shortName ?? '');
+    await prefs.setInt(_kGoal, s.sessionGoalSeconds);
+    await prefs.setInt(
+        _kStartedAt, (s.startedAt ?? DateTime.now()).millisecondsSinceEpoch);
+    await prefs.setInt(_kAccumulated, _accumulatedSeconds);
+  }
+
+  Future<void> _clearPersistedState() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kIsActive);
+    await prefs.remove(_kIsPaused);
+    await prefs.remove(_kSubject);
+    await prefs.remove(_kGoal);
+    await prefs.remove(_kStartedAt);
+    await prefs.remove(_kAccumulated);
+  }
+
+  // ── Timer controls ─────────────────────────────────────────────────────────
 
   void selectSubject(CatSubject subject) {
     state = state.copyWith(selectedSubject: subject);
@@ -112,11 +203,12 @@ class TimerNotifier extends StateNotifier<TimerState>
 
     _startTicking();
 
-    // Show the persistent active-timer notification with live Chronometer.
     unawaited(TimerNotificationService().showRunning(
       subjectLabel: state.selectedSubject!.fullName,
       startedAt: startedAt,
     ));
+
+    unawaited(_persist());
   }
 
   void pause() {
@@ -124,7 +216,6 @@ class TimerNotifier extends StateNotifier<TimerState>
 
     _timer?.cancel();
 
-    // Bank the current segment before stopping the clock.
     _accumulatedSeconds = _computedElapsed;
     _segmentStartedAt = null;
 
@@ -134,11 +225,12 @@ class TimerNotifier extends StateNotifier<TimerState>
       elapsedSeconds: _accumulatedSeconds,
     );
 
-    // Switch to the paused variant (static elapsed time, Resume + End actions).
     unawaited(TimerNotificationService().showPaused(
       subjectLabel: state.selectedSubject?.fullName ?? '',
       elapsedSeconds: _accumulatedSeconds,
     ));
+
+    unawaited(_persist());
   }
 
   void resume() {
@@ -149,16 +241,14 @@ class TimerNotifier extends StateNotifier<TimerState>
 
     _startTicking();
 
-    // Recompute the Chronometer anchor so the notification counter continues
-    // from the correct elapsed value, not from zero. Android's Chronometer
-    // counts forward from `when`, so `when = now - elapsed` gives a clock
-    // that reads the right number regardless of when it resumes.
     unawaited(TimerNotificationService().showRunning(
       subjectLabel: state.selectedSubject?.fullName ?? '',
       startedAt: DateTime.now().subtract(
         Duration(seconds: _accumulatedSeconds),
       ),
     ));
+
+    unawaited(_persist());
   }
 
   void stop() {
@@ -166,24 +256,17 @@ class TimerNotifier extends StateNotifier<TimerState>
     _accumulatedSeconds = 0;
     _segmentStartedAt = null;
     state = TimerState.initial();
-    // Remove the persistent notification once the session is saved/discarded.
     unawaited(TimerNotificationService().cancel());
+    unawaited(_persist());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // `this.state` throughout, to disambiguate from the lifecycle parameter.
     if (state == AppLifecycleState.resumed) {
-      // Elapsed time needs no correction any more -- it is derived from the
-      // wall clock on every read, so a backgrounded stretch is already
-      // accounted for. Just push the current value into state so the UI
-      // doesn't wait up to a second for the next tick.
       if (this.state.isRunning || this.state.isPaused) {
         this.state = this.state.copyWith(elapsedSeconds: _computedElapsed);
       }
 
-      // Re-post the notification. If anything removed it while we were
-      // backgrounded, this is what brings it back.
       if (this.state.isRunning || this.state.isPaused) {
         unawaited(TimerNotificationService().refresh(
           subjectLabel: this.state.selectedSubject?.fullName ?? '',
@@ -195,10 +278,21 @@ class TimerNotifier extends StateNotifier<TimerState>
     }
 
     if (state == AppLifecycleState.paused) {
-      // Make sure what is on screen when the app goes away matches what the
-      // notification's Chronometer will show while it is away.
       if (this.state.isRunning || this.state.isPaused) {
         this.state = this.state.copyWith(elapsedSeconds: _computedElapsed);
+        unawaited(_persist());
+      }
+    }
+
+    // detached fires when Android is about to kill the process (swipe from
+    // recents, battery optimiser). If no timer is running at that point,
+    // clear the persisted active flag so _restoreIfRunning() doesn't re-post
+    // the notification on next cold launch. If one IS running we leave the
+    // persisted state intact so the timer restores correctly.
+    if (state == AppLifecycleState.detached) {
+      if (!this.state.isRunning && !this.state.isPaused) {
+        unawaited(_clearPersistedState());
+        unawaited(TimerNotificationService().cancel());
       }
     }
   }
@@ -216,13 +310,6 @@ final timerProvider = StateNotifierProvider<TimerNotifier, TimerState>(
 );
 
 // ─── Notification action routing ──────────────────────────────────────────────
-// Called from BrutalCoachService.init() as the onDidReceiveNotificationResponse
-// callback. Every action button on the active-timer notification uses
-// showsUserInterface: true, which brings the app to the foreground before
-// this fires -- so `appProviderContainer` is always the live container and
-// this always runs on the main isolate, never in a background isolate.
-// That sidesteps the usual "can't safely touch app state from a background
-// notification callback" problem entirely.
 void handleTimerNotificationResponse(NotificationResponse response) {
   switch (response.actionId) {
     case 'timer_pause':
@@ -234,22 +321,14 @@ void handleTimerNotificationResponse(NotificationResponse response) {
       break;
 
     case 'timer_end':
-      // Pause the clock first -- it shouldn't keep running while the save
-      // sheet is deciding what to do, same as when End is tapped in-app.
       final notifier = appProviderContainer.read(timerProvider.notifier);
       if (appProviderContainer.read(timerProvider).isRunning) {
         notifier.pause();
       }
-      // Signal TimerScreen to open the stop sheet. TimerScreen watches this
-      // flag and resets it to false immediately after opening the sheet,
-      // so it can't trigger twice. See stop_sheet_request_provider.dart.
-      appProviderContainer.read(stopSheetRequestProvider.notifier).state =
-          true;
+      appProviderContainer.read(stopSheetRequestProvider.notifier).state = true;
       break;
 
     default:
-      // Plain notification body tap (not an action button) -- just opens
-      // the app, nothing else needed.
       break;
   }
 }
