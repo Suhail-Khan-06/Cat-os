@@ -37,8 +37,16 @@ abstract class AppConstants {
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
-  // Default daily study target in seconds (3 hours)
+  // Default daily study target in seconds (3 hours).
+  // This is only the fallback default — the live value the app uses lives in
+  // appSettingsProvider (core/services/app_settings_provider.dart), which
+  // persists any user override to SharedPreferences.
   static const int defaultDailyTargetSeconds = 3 * 60 * 60;
+
+  // Default CAT exam date. This is only the fallback default — the live
+  // value lives in appSettingsProvider. Fixes the Nov 23 2025 / Nov 29 2026
+  // inconsistency by giving the whole app a single source of truth.
+  static final DateTime defaultExamDate = DateTime(2026, 11, 29);
 
   // Streak freeze days per month
   static const int streakFreezesPerMonth = 2;

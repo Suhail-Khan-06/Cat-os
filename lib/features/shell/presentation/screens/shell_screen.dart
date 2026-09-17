@@ -2,6 +2,8 @@
 
 import 'dart:async';
 import 'package:cat_os/core/services/brutal_coach_service.dart';
+import 'package:cat_os/core/services/app_settings_provider.dart';
+import 'package:cat_os/features/analytics/providers/weak_subject_gap_provider.dart';
 import 'package:cat_os/features/dashboard/providers/dashboard_provider.dart';
 import 'package:cat_os/features/timer/providers/timer_provider.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +18,7 @@ import '../../../timer/presentation/screens/timer_screen.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
 import '../../../analytics/presentation/screens/analytics_screen.dart';
 import '../../../more/presentation/screens/more_screen.dart';
+import '../../../more/presentation/screens/notifications_screen.dart';
 
 // ─── Shell Navigation Provider ────────────────────────────────────────────────
 
@@ -40,15 +43,43 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     MoreScreen(),
   ];
 
+  static const _backChannel = MethodChannel('cat_os/back');
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+
+    // Receive the back-press signal from MainActivity when Flutter has
+    // nothing left to pop (i.e. the app is about to close). We intercept
+    // it here so we can show the timer-loss warning before actually exiting.
+    _backChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onBack') {
+        await _handleAppExit();
+      }
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_initNotifications());
+    });
+  }
+
+  Future<void> _initNotifications() async {
+    try {
+      await BrutalCoachService()
+          .init(onNotificationResponse: handleTimerNotificationResponse)
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Notifications are a nice-to-have, not a startup requirement -- if
+      // permissions are denied or the plugin call fails/times out, the app
+      // just runs without the accountability coach rather than breaking.
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _backChannel.setMethodCallHandler(null);
     super.dispose();
   }
 
@@ -59,25 +90,127 @@ class _ShellScreenState extends ConsumerState<ShellScreen>
     }
   }
 
+  // ── Back / exit handling ───────────────────────────────────────────────────
+
+  Future<void> _handleAppExit() async {
+    if (!mounted) return;
+
+    final timerState = ref.read(timerProvider);
+    final isTimerActive = timerState.isRunning || timerState.isPaused;
+
+    if (!isTimerActive) {
+      // Nothing at risk — exit straight away.
+      SystemNavigator.pop();
+      return;
+    }
+
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        title: Text(
+          'Timer is still running',
+          style: GoogleFonts.dmSans(
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+            fontSize: 16,
+          ),
+        ),
+        content: Text(
+          'You have ${_formatElapsed(timerState.elapsedSeconds)} on the clock. '
+          'Exiting without saving will lose this session.',
+          style: GoogleFonts.dmSans(
+            color: AppColors.textSecondary,
+            fontSize: 14,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Stay',
+              style: GoogleFonts.dmSans(
+                color: AppColors.accentPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              'Exit anyway',
+              style: GoogleFonts.dmSans(
+                color: AppColors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldExit == true && mounted) {
+      SystemNavigator.pop();
+    }
+  }
+
+  String _formatElapsed(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) return '${h}h ${m}m';
+    if (m > 0) return '${m}m ${s}s';
+    return '${s}s';
+  }
+
+  // ── Coach scheduling ───────────────────────────────────────────────────────
+
   Future<void> _triggerCoach({bool forceReschedule = false}) async {
-    // Ensures accurate DB aggregation fetch with a tight fallback guard
+    final coachEnabled = ref.read(coachEnabledProvider);
+    if (!coachEnabled) {
+      await BrutalCoachService().cancelAll();
+      return;
+    }
+
+    final activeWeekdays = await ref
+        .read(activeWeekdaysProvider.future)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
+
+    if (activeWeekdays != null &&
+        !activeWeekdays.contains(DateTime.now().weekday)) {
+      await BrutalCoachService().cancelAll();
+      return;
+    }
+
     final savedSeconds = await ref
         .read(todayStudySecondsProvider.future)
         .timeout(const Duration(seconds: 2), onTimeout: () => 0);
 
     final liveSeconds = ref.read(timerProvider).elapsedSeconds;
     final streak = ref.read(streakProvider).valueOrNull ?? 0;
-    final sessions = ref.read(todaySessionCountProvider).valueOrNull ?? 0;
+    final settings = ref.read(appSettingsProvider);
 
-    // Static calculation bound to CAT Exam dynamic timeframe configuration
-    final daysToExam = DateTime(2026, 11, 29).difference(DateTime.now()).inDays;
+    final preferredHour = await ref
+        .read(preferredStudyHourProvider.future)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
+
+    final weakGap = await ref
+        .read(weakSubjectGapProvider.future)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
 
     unawaited(BrutalCoachService().evaluateAndPunish(
       currentSeconds: savedSeconds + liveSeconds,
-      targetSeconds: AppConstants.defaultDailyTargetSeconds,
+      targetSeconds: settings.dailyTargetSeconds,
       forceReschedule: forceReschedule,
-      // REMOVE: streak, sessionCount, and daysToExam
-      // as they are no longer required by the local-only logic.
+      streak: streak,
+      preferredHour: preferredHour,
+      examDate: settings.examDate,
+      weakSubject: weakGap?.subject,
+      weakSubjectGapDays: weakGap?.gapDays,
     ));
   }
 
@@ -171,7 +304,7 @@ class _BottomNav extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.xl),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
+                  color: Colors.black.withValues(alpha: 0.08),
                   blurRadius: 20,
                   offset: const Offset(0, 4),
                 ),

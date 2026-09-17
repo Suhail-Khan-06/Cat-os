@@ -51,5 +51,5 @@ flutter {
 
 // 3. Add the dependencies block at the bottom for the desugar library
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

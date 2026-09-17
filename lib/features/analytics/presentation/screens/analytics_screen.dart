@@ -3,8 +3,6 @@
 import 'package:cat_os/core/constants/app_constants.dart';
 import 'package:cat_os/features/analytics/presentation/widgets/study_heatmap.dart';
 import 'package:cat_os/features/analytics/providers/analytics_study_provider.dart';
-// ignore: unused_import
-import 'package:cat_os/features/analytics/providers/analytics_provider.dart';
 import 'package:cat_os/features/analytics/providers/analytics_subject_provider.dart';
 import 'package:cat_os/features/shell/presentation/screens/shell_screen.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +11,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../providers/analytics_period_provider.dart';
+import '../../../mocks/presentation/mock_test_screen.dart';
+import '../../providers/weak_area_provider.dart';
+import '../../../timer/providers/timer_provider.dart';
 
 class AnalyticsScreen extends ConsumerWidget {
   const AnalyticsScreen({super.key});
@@ -60,6 +61,27 @@ class AnalyticsScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: AppSpacing.base),
+                child: _MockTestsEntryCard(),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.base)),
+
+            // New feature (Section 3, top priority): cross-references mock
+            // sectional scores with per-subject session time -- two things
+            // the app already tracked but never connected to each other.
+            SliverToBoxAdapter(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: AppSpacing.base),
+                child: _WeakAreaSuggestionCard(),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.base)),
+
             SliverToBoxAdapter(
               child: Padding(
                 padding:
@@ -124,6 +146,117 @@ class AnalyticsScreen extends ConsumerWidget {
                 child: SizedBox(height: AppSpacing.massive)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _WeakAreaSuggestionCard extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final suggestionAsync = ref.watch(weakAreaSuggestionProvider);
+    final suggestion = suggestionAsync.valueOrNull;
+
+    if (suggestion == null) return const SizedBox.shrink();
+
+    final subject = CatSubject.values.firstWhere(
+      (s) => s.shortName == suggestion.subject,
+      orElse: () => CatSubject.general,
+    );
+
+    return ColorCard(
+      color: AppColors.cardPeach,
+      padding: const EdgeInsets.all(AppSpacing.base),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child:  Icon(Icons.trending_up_rounded, size: 18, color: AppColors.danger),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              suggestion.message,
+              style: GoogleFonts.dmSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
+                height: 1.4,
+              ),
+            ),
+          ),
+          if (suggestion.isActionable) ...[
+            const SizedBox(width: AppSpacing.sm),
+            GestureDetector(
+              onTap: () {
+                ref.read(timerProvider.notifier).selectSubject(subject);
+                ref.read(shellIndexProvider.notifier).state = NavIndex.timer;
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                ),
+                child: Text(
+                  'Start',
+                  style: GoogleFonts.dmSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MockTestsEntryCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const MockTestScreen()),
+        );
+      },
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.cardPeach,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child:  Icon(Icons.assignment_outlined,
+                size: 20, color: AppColors.danger),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Mock Tests',
+                    style: GoogleFonts.dmSans(fontSize: 14, fontWeight: FontWeight.w600)),
+                Text('Log scores and track your percentile trend',
+                    style: GoogleFonts.dmSans(fontSize: 11, color: AppColors.textTertiary)),
+              ],
+            ),
+          ),
+           Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textTertiary),
+        ],
       ),
     );
   }
@@ -234,7 +367,7 @@ class _WeeklyBarChart extends ConsumerWidget {
                                   : (chartValues[i] / maxSeconds) * 50,
                               decoration: BoxDecoration(
                                 color: chartValues[i] == 0
-                                    ? Colors.white.withOpacity(0.5)
+                                    ? Colors.white.withValues(alpha: 0.5)
                                     : AppColors.warning,
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.xs),
@@ -344,7 +477,7 @@ class _AnalyticsPeriodSelector extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+             Icon(
               Icons.calendar_month_outlined,
               size: 14,
               color: AppColors.accentPrimary,
@@ -359,7 +492,7 @@ class _AnalyticsPeriodSelector extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(
+             Icon(
               Icons.keyboard_arrow_down,
               size: 16,
               color: AppColors.accentPrimary,
@@ -383,7 +516,7 @@ class _SubjectBreakdown extends ConsumerWidget {
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: ColorCard(
-              color: Colors.grey.withOpacity(0.1),
+              color: Colors.grey.withValues(alpha: 0.1),
               padding: const EdgeInsets.all(AppSpacing.base),
               child: Row(
                 children: [
@@ -391,7 +524,7 @@ class _SubjectBreakdown extends ConsumerWidget {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.4),
+                      color: Colors.white.withValues(alpha: 0.4),
                       borderRadius: BorderRadius.circular(AppRadius.sm),
                     ),
                   ),
@@ -407,7 +540,7 @@ class _SubjectBreakdown extends ConsumerWidget {
                               height: 14,
                               width: 60,
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.4),
+                                color: Colors.white.withValues(alpha: 0.4),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                             ),
@@ -415,7 +548,7 @@ class _SubjectBreakdown extends ConsumerWidget {
                               height: 14,
                               width: 40,
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.4),
+                                color: Colors.white.withValues(alpha: 0.4),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                             ),
@@ -426,7 +559,7 @@ class _SubjectBreakdown extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(AppRadius.full),
                           child: Container(
                             height: 5,
-                            color: Colors.white.withOpacity(0.4),
+                            color: Colors.white.withValues(alpha: 0.4),
                           ),
                         ),
                       ],
@@ -493,7 +626,7 @@ class _SubjectBreakdown extends ConsumerWidget {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.6),
+                        color: Colors.white.withValues(alpha: 0.6),
                         borderRadius: BorderRadius.circular(AppRadius.sm),
                       ),
                       child: Center(
@@ -538,7 +671,7 @@ class _SubjectBreakdown extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(AppRadius.full),
                             child: LinearProgressIndicator(
                               value: progress,
-                              backgroundColor: Colors.white.withOpacity(0.5),
+                              backgroundColor: Colors.white.withValues(alpha: 0.5),
                               valueColor: AlwaysStoppedAnimation(accentColor),
                               minHeight: 5,
                             ),

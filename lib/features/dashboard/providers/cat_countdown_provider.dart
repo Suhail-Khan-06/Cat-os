@@ -1,22 +1,24 @@
 import 'dart:async';
-import 'dart:ui'; // Required for FontFeature
+// ignore: unnecessary_import
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 // Assuming these are your core imports
 import 'package:cat_os/core/theme/app_theme.dart';
 import 'package:cat_os/core/widgets/app_widgets.dart';
+import 'package:cat_os/core/services/app_settings_provider.dart';
 
 final catCountdownProvider = StreamProvider<Duration>((ref) async* {
-  final catDate = DateTime(
-    2026,
-    11,
-    29,
-  );
+  // Watching appSettingsProvider means the countdown re-derives itself the
+  // moment the user edits their exam date from Settings -- no more stale
+  // hardcoded date baked into this file (bug 1.2).
+  final examDate = ref.watch(appSettingsProvider).examDate;
 
   while (true) {
-    yield catDate.difference(DateTime.now());
+    yield examDate.difference(DateTime.now());
 
     await Future.delayed(
       const Duration(seconds: 1),
@@ -27,17 +29,12 @@ final catCountdownProvider = StreamProvider<Duration>((ref) async* {
 class CatCountdownCard extends ConsumerWidget {
   const CatCountdownCard({super.key});
 
-  double _calculateExamProgress() {
+  double _calculateExamProgress(DateTime examDate) {
+    // Preparation window is treated as starting 12 months before the exam.
     final startDate = DateTime(
-      2025,
-      12,
-      1,
-    );
-
-    final examDate = DateTime(
-      2026,
-      11,
-      29,
+      examDate.year - 1,
+      examDate.month,
+      examDate.day,
     );
 
     final now = DateTime.now();
@@ -45,12 +42,15 @@ class CatCountdownCard extends ConsumerWidget {
     final total = examDate.difference(startDate).inDays;
     final elapsed = now.difference(startDate).inDays;
 
+    if (total <= 0) return 1.0;
+
     return (elapsed / total).clamp(0.0, 1.0);
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final countdownAsync = ref.watch(catCountdownProvider);
+    final examDate = ref.watch(appSettingsProvider).examDate;
 
     return countdownAsync.when(
       loading: () => const SizedBox.shrink(),
@@ -71,7 +71,7 @@ class CatCountdownCard extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center, // Centered vertically
             children: [
               Text(
-                '🎯 CAT 2026',
+                '\u{1F3AF} CAT ${DateFormat('yyyy').format(examDate)}',
                 style: GoogleFonts.dmSans(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -105,17 +105,17 @@ class CatCountdownCard extends ConsumerWidget {
                   AppRadius.full,
                 ),
                 child: LinearProgressIndicator(
-                  value: _calculateExamProgress(),
+                  value: _calculateExamProgress(examDate),
                   minHeight: 8,
-                  backgroundColor: Colors.white.withOpacity(0.4),
-                  valueColor: const AlwaysStoppedAnimation(
+                  backgroundColor: Colors.white.withValues(alpha: 0.4),
+                  valueColor:  AlwaysStoppedAnimation(
                     AppColors.accentPrimary,
                   ),
                 ),
               ),
               const SizedBox(height: 10),
               Text(
-                '${(_calculateExamProgress() * 100).toStringAsFixed(0)}% of preparation window completed',
+                '${(_calculateExamProgress(examDate) * 100).toStringAsFixed(0)}% of preparation window completed',
                 style: GoogleFonts.dmSans(
                   fontSize: 11,
                   color: AppColors.textSecondary,

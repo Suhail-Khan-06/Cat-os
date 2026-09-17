@@ -3,11 +3,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Android 13+: SCHEDULE_EXACT_ALARM is user-revocable; USE_EXACT_ALARM
+         is granted at install for alarm/timer-style apps. Declaring both
+         means the coach's zonedSchedule calls keep working even if the
+         user never grants the revocable one. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
-        android:label="cat_os"
+        android:label="CAT 2026"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/launcher_icon">
         
         <activity
             android:name=".MainActivity"
@@ -32,7 +39,6 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- FIXED: exported="true" so the OS can trigger it, added LOCKED_BOOT_COMPLETED -->
         <receiver android:exported="true" 
                   android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver">
             <intent-filter>
@@ -42,7 +48,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- ADDED: Restores scheduled alarms after the device reboots -->
         <receiver
             android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -53,6 +58,11 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
+
+        <!-- Required for notification action buttons (Pause/Resume/End) -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"/>
 
     </application>
     

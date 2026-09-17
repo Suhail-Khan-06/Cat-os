@@ -6,11 +6,6 @@ final heatmapProvider = FutureProvider<Map<DateTime, int>>((ref) async {
   final sessions = await ref.watch(allSessionsProvider.future);
 
   final result = <DateTime, int>{};
-  // for (final session in sessions) {
-  //   print(
-  //     'SESSION: ${session.subject} ${session.startedAt}',
-  //   );
-  // }
 
   for (final session in sessions) {
     final day = DateTime(
@@ -25,6 +20,6 @@ final heatmapProvider = FutureProvider<Map<DateTime, int>>((ref) async {
       ifAbsent: () => session.durationSeconds,
     );
   }
-  //print(result);
+
   return result;
 });

@@ -1,31 +1,90 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:cat_os/core/services/brutal_coach_service.dart';
+import 'package:cat_os/core/services/app_settings_provider.dart';
+import 'package:cat_os/core/services/session_notes_service.dart';
+import 'package:cat_os/core/services/shared_notifications_plugin.dart';
 import 'package:cat_os/features/dashboard/providers/dashboard_provider.dart';
 import 'package:cat_os/features/timer/providers/session_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_widgets.dart';
 import '../../../../core/constants/app_constants.dart';
-import '../../data/repositories/session_repository.dart';
 import '../../providers/timer_provider.dart';
+import '../../providers/stop_sheet_request_provider.dart';
 import 'session_history_screen.dart';
 
 // ─── Providers ────────────────────────────────────────────────────────────────
 final sessionGoalProvider = StateProvider<int>((ref) => 45 * 60);
 
-// Wrap repository in a provider for clean, testable access
-final sessionRepositoryProvider = Provider((ref) => SessionRepository());
+// sessionRepositoryProvider now lives in session_provider.dart
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
-class TimerScreen extends ConsumerWidget {
+class TimerScreen extends ConsumerStatefulWidget {
   const TimerScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TimerScreen> createState() => _TimerScreenState();
+}
+
+class _TimerScreenState extends ConsumerState<TimerScreen> {
+  // Bug fix: the shell only keeps the *current* tab's screen mounted (it's
+  // not an IndexedStack -- switching tabs fully disposes the old one), so
+  // TimerScreen doesn't exist at all while a different tab is showing. The
+  // previous approach (ref.listenManual registered in initState) only
+  // reacts to *future* changes to stopSheetRequestProvider -- if the
+  // notification's End action set the flag while this screen wasn't
+  // mounted, a freshly-created listener registered later would never see
+  // that as a "change" (the flag was already true before it started
+  // listening) and the request would be silently lost. Checking the
+  // CURRENT value via ref.watch() in build() instead means the very first
+  // build after this screen (re)mounts catches an already-true flag, not
+  // just a transition that happens to occur while already watching.
+  void _handleStopSheetRequest(bool requested) {
+    if (!requested) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Reset immediately so it can't reopen the sheet again on some
+      // unrelated later rebuild.
+      ref.read(stopSheetRequestProvider.notifier).state = false;
+      _openStopSheet();
+    });
+  }
+
+  void _openStopSheet() {
+    if (!mounted) return;
+    final timerState = ref.read(timerProvider);
+    if (!timerState.isRunning && !timerState.isPaused) return;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.bgCard,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (_) => const _StopSheetContent(),
+    ).then((_) {
+      if (ref.read(timerProvider).isPaused) {
+        ref.read(timerProvider.notifier).resume();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Must be a plain ref.watch call directly in build (not buried inside
+    // a callback) so Riverpod registers it as a dependency and rebuilds
+    // this widget whenever the flag changes, on top of catching an
+    // already-true value the moment this screen (re)mounts.
+    _handleStopSheetRequest(ref.watch(stopSheetRequestProvider));
+
     return Scaffold(
       backgroundColor: AppColors.bgPrimary,
       body: SafeArea(
@@ -80,7 +139,7 @@ class TimerScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(AppRadius.full),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.05),
+                              color: Colors.black.withValues(alpha: 0.05),
                               blurRadius: 8,
                             ),
                           ],
@@ -88,7 +147,7 @@ class TimerScreen extends ConsumerWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                             Icon(
                               Icons.history_rounded,
                               size: 15,
                               color: AppColors.textSecondary,
@@ -118,6 +177,8 @@ class TimerScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.xl),
 
               // ─── Configurations ───────────────────────────────────────────
+              // Subject picker sits above Start (2.1): every session starts
+              // with a deliberate choice instead of a silent default.
               const _SubjectSelector(),
               const SizedBox(height: AppSpacing.md),
               const _GoalSelector(),
@@ -127,11 +188,16 @@ class TimerScreen extends ConsumerWidget {
               // ─── Controls ─────────────────────────────────────────────────
               _TimerControls(
                 onStart: () {
+                  // Clear pending coach nags FIRST, then start the timer.
+                  // The old order started the timer (which posts the ongoing
+                  // notification) and then fired an unawaited cancelAll(),
+                  // which raced it and could delete the notification it had
+                  // just posted. cancelAllExceptActiveTimer() can't do that,
+                  // but doing it first removes the race entirely.
+                  unawaited(cancelAllExceptActiveTimer());
                   ref.read(timerProvider.notifier).start(
                         ref.read(sessionGoalProvider),
                       );
-                  // Arch 3: Cancel punishing constraints instantly whenever user acts
-                  unawaited(BrutalCoachService().cancelAll());
                 },
                 onPause: () => ref.read(timerProvider.notifier).pause(),
                 onResume: () => ref.read(timerProvider.notifier).resume(),
@@ -211,11 +277,19 @@ class _TimerDisplay extends ConsumerWidget {
     final progress =
         (timerState.elapsedSeconds / targetSeconds).clamp(0.0, 1.0);
 
+    // Engagement fix 2.1: the ring (and breathing halo) take on the chosen
+    // subject's color while running, so the timer visually reflects what
+    // you're actually studying instead of always looking the same.
+    final subjectColor =
+        timerState.selectedSubject?.color ?? AppColors.accentSecondary;
+
     final status = timerState.isRunning
         ? (isCompleted ? 'Goal Reached! Extra focus 🔥' : 'Studying...')
         : timerState.isPaused
             ? 'Paused'
-            : 'Ready to study';
+            : (timerState.selectedSubject == null
+                ? 'Pick a subject to begin'
+                : 'Ready to study');
 
     final hours =
         (timerState.elapsedSeconds ~/ 3600).toString().padLeft(2, '0');
@@ -230,7 +304,10 @@ class _TimerDisplay extends ConsumerWidget {
         alignment: Alignment.center,
         children: [
           // 🧘‍♂️ The Breathing Focus Halo
-          _BreathingBackground(isRunning: timerState.isRunning),
+          _BreathingBackground(
+            isRunning: timerState.isRunning,
+            color: subjectColor,
+          ),
 
           // Smoothly animated progress ring
           TweenAnimationBuilder<double>(
@@ -243,6 +320,7 @@ class _TimerDisplay extends ConsumerWidget {
                 painter: _TimerRingPainter(
                   progress: animatedProgress,
                   isCompleted: isCompleted,
+                  subjectColor: subjectColor,
                 ),
               );
             },
@@ -268,7 +346,7 @@ class _TimerDisplay extends ConsumerWidget {
                   fontSize: 13,
                   fontWeight: isCompleted ? FontWeight.w600 : FontWeight.w400,
                   color: isCompleted
-                      ? const Color(0xFF15803D)
+                      ? AppColors.success
                       : AppColors.textSecondary,
                 ),
                 child: Text(status),
@@ -284,10 +362,12 @@ class _TimerDisplay extends ConsumerWidget {
 class _TimerRingPainter extends CustomPainter {
   final double progress;
   final bool isCompleted;
+  final Color subjectColor;
 
   const _TimerRingPainter({
     required this.progress,
     required this.isCompleted,
+    required this.subjectColor,
   });
 
   @override
@@ -303,14 +383,13 @@ class _TimerRingPainter extends CustomPainter {
       math.pi * 2,
       false,
       Paint()
-        ..color = const Color(0xFFF1F0F9)
+        ..color = AppColors.borderDefault
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth,
     );
 
     if (progress > 0.003) {
-      final arcColor =
-          isCompleted ? const Color(0xFF15803D) : const Color(0xFF5B21B6);
+      final arcColor = isCompleted ? AppColors.success : subjectColor;
 
       final endAngle = -math.pi / 2 + (math.pi * 2 * progress.clamp(0.0, 1.0));
 
@@ -340,7 +419,7 @@ class _TimerRingPainter extends CustomPainter {
 
     // Minute tick marks — outside the ring only
     final tickPaint = Paint()
-      ..color = const Color(0x1F000000)
+      ..color = AppColors.textTertiary.withValues(alpha: 0.35)
       ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round;
 
@@ -361,7 +440,9 @@ class _TimerRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TimerRingPainter old) {
-    return old.progress != progress || old.isCompleted != isCompleted;
+    return old.progress != progress ||
+        old.isCompleted != isCompleted ||
+        old.subjectColor != subjectColor;
   }
 }
 
@@ -376,21 +457,35 @@ class _SubjectSelector extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.base),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: CatSubject.values.map((s) {
-          return AppChip(
-            label: s.shortName,
-            isSelected: selected == s,
-            selectedColor: s.color,
-            onTap: () {
-              if (isLocked) return;
-              ref.read(timerProvider.notifier).selectSubject(s);
-            },
-          );
-        }).toList(),
+      child: Column(
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: CatSubject.values.map((s) {
+              return AppChip(
+                label: s.shortName,
+                isSelected: selected == s,
+                selectedColor: s.color,
+                onTap: () {
+                  if (isLocked) return;
+                  ref.read(timerProvider.notifier).selectSubject(s);
+                },
+              );
+            }).toList(),
+          ),
+          if (selected == null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Choose a subject to unlock Start',
+              style: GoogleFonts.dmSans(
+                fontSize: 11,
+                color: AppColors.textTertiary,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -415,9 +510,28 @@ class _TimerControls extends ConsumerWidget {
 
     // Idle
     if (!timerState.isRunning && !timerState.isPaused) {
+      // Engagement fix 2.1: Start stays disabled until a subject is chosen.
+      // BUG FIX: previously onTap was just `null` when disabled, so tapping
+      // the button did nothing with zero feedback -- looked like the app
+      // was broken. Now it always responds: either starts the timer, or
+      // tells you why it can't.
+      final canStart = timerState.selectedSubject != null;
       return _PrimaryTimerButton(
         icon: Icons.play_arrow_rounded,
-        onTap: onStart,
+        onTap: canStart
+            ? onStart
+            : () {
+                HapticFeedback.selectionClick();
+                ScaffoldMessenger.of(context).clearSnackBars();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Pick a subject above to start the timer'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              },
+        isDisabledStyle: !canStart,
+        color: timerState.selectedSubject?.color,
       );
     }
 
@@ -435,6 +549,7 @@ class _TimerControls extends ConsumerWidget {
               ? Icons.pause_rounded
               : Icons.play_arrow_rounded,
           onTap: timerState.isRunning ? onPause : onResume,
+          color: timerState.selectedSubject?.color,
         ),
       ],
     );
@@ -505,17 +620,26 @@ class _StopSheetContent extends ConsumerWidget {
               onPressed: timerState.elapsedSeconds < 10
                   ? null
                   : () async {
-                      if (timerState.startedAt == null) {
+                      if (timerState.startedAt == null ||
+                          timerState.selectedSubject == null) {
                         if (context.mounted) Navigator.pop(context);
                         return;
                       }
 
-                      await ref.read(sessionRepositoryProvider).saveSession(
-                            subject: timerState.selectedSubject.shortName,
-                            durationSeconds: timerState.elapsedSeconds,
-                            startedAt: timerState.startedAt!,
-                            endedAt: DateTime.now(),
-                          );
+                      // Snapshot everything the payoff sheet needs BEFORE we
+                      // stop the timer (stop() resets state to initial).
+                      final subject = timerState.selectedSubject!;
+                      final sessionSeconds = timerState.elapsedSeconds;
+                      final targetSeconds =
+                          ref.read(appSettingsProvider).dailyTargetSeconds;
+
+                      final sessionId =
+                          await ref.read(sessionRepositoryProvider).saveSession(
+                                subject: subject.shortName,
+                                durationSeconds: sessionSeconds,
+                                startedAt: timerState.startedAt!,
+                                endedAt: DateTime.now(),
+                              );
 
                       // FIX ISSUE 1: Critical mount guard before Riverpod reads
                       if (!context.mounted) return;
@@ -527,11 +651,65 @@ class _StopSheetContent extends ConsumerWidget {
                       ref.invalidate(totalStudyHoursProvider);
                       ref.invalidate(streakProvider);
 
+                      // Engagement fix 2.2: pull the freshly-invalidated
+                      // numbers so the payoff sheet reflects this session.
+                      final todayTotalSeconds =
+                          await ref.read(todayStudySecondsProvider.future);
+                      final streak = await ref.read(streakProvider.future);
+                      final todaySessions =
+                          await ref.read(todaySessionsProvider.future);
+                      final subjectTodaySeconds = todaySessions
+                          .where((s) => s.subject == subject.shortName)
+                          .fold<int>(0, (sum, s) => sum + s.durationSeconds);
+
+                      final justHitGoal = todayTotalSeconds >= targetSeconds &&
+                          (todayTotalSeconds - sessionSeconds) < targetSeconds;
+
+                      // Engagement fix 2.5: carrot alongside the stick — fire
+                      // a positive nudge right after a good session instead
+                      // of only ever threatening about missed ones.
+                      if (justHitGoal) {
+                        unawaited(BrutalCoachService().showPositiveNudge(
+                          title: '🎯 Goal hit',
+                          body: "Day $streak locked in. Nice work today.",
+                        ));
+                      } else if (streak > 1) {
+                        unawaited(BrutalCoachService().showPositiveNudge(
+                          title: '🔥 Streak alive',
+                          body: 'Day $streak — keep it going.',
+                        ));
+                      }
+
                       ref.read(timerProvider.notifier).stop();
 
+                      // BUG FIX: three more awaits happened above since the
+                      // last mount check (fetching streak/today/session
+                      // totals). Re-check right before touching context
+                      // again, or Navigator.pop/showModalBottomSheet can be
+                      // called on a dead context and crash if the screen
+                      // was closed mid-fetch.
+                      if (!context.mounted) return;
+
                       Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Session saved')),
+
+                      showModalBottomSheet(
+                        context: context,
+                        backgroundColor: AppColors.bgCard,
+                        isScrollControlled: true,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(AppRadius.xl)),
+                        ),
+                        builder: (_) => _PostSessionPayoffSheet(
+                          sessionId: sessionId,
+                          sessionSeconds: sessionSeconds,
+                          todayTotalSeconds: todayTotalSeconds,
+                          targetSeconds: targetSeconds,
+                          streak: streak,
+                          subject: subject,
+                          subjectTodaySeconds: subjectTodaySeconds,
+                          justHitGoal: justHitGoal,
+                        ),
                       );
                     },
               child: Text(
@@ -595,9 +773,281 @@ class _StopSheetContent extends ConsumerWidget {
               Navigator.pop(context);
               ref.read(timerProvider.notifier).stop();
             },
-            child: const Text(
+            child:  Text(
               'Discard',
               style: TextStyle(color: AppColors.danger),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Post-Session Payoff Sheet (engagement fix 2.2) ───────────────────────────
+// The single highest-leverage fix in the whole report: the moment right
+// after effort is the best place to make the app feel alive, instead of
+// saving silently and showing a plain snackbar.
+class _PostSessionPayoffSheet extends ConsumerStatefulWidget {
+  final int sessionId;
+  final int sessionSeconds;
+  final int todayTotalSeconds;
+  final int targetSeconds;
+  final int streak;
+  final CatSubject subject;
+  final int subjectTodaySeconds;
+  final bool justHitGoal;
+
+  const _PostSessionPayoffSheet({
+    required this.sessionId,
+    required this.sessionSeconds,
+    required this.todayTotalSeconds,
+    required this.targetSeconds,
+    required this.streak,
+    required this.subject,
+    required this.subjectTodaySeconds,
+    required this.justHitGoal,
+  });
+
+  @override
+  ConsumerState<_PostSessionPayoffSheet> createState() =>
+      _PostSessionPayoffSheetState();
+}
+
+class _PostSessionPayoffSheetState
+    extends ConsumerState<_PostSessionPayoffSheet> {
+  late final TextEditingController _noteController;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  String _fmt(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    if (h > 0) return '${h}h ${m}m';
+    if (m > 0) return '${m}m';
+    return '${seconds}s';
+  }
+
+  Future<void> _finish() async {
+    final note = _noteController.text;
+    if (note.trim().isNotEmpty) {
+      await ref
+          .read(sessionNotesServiceProvider)
+          .setNote(widget.sessionId, note);
+      ref.invalidate(sessionNotesProvider);
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sessionSeconds = widget.sessionSeconds;
+    final todayTotalSeconds = widget.todayTotalSeconds;
+    final targetSeconds = widget.targetSeconds;
+    final streak = widget.streak;
+    final subject = widget.subject;
+    final subjectTodaySeconds = widget.subjectTodaySeconds;
+    final justHitGoal = widget.justHitGoal;
+
+    final progressPct =
+        (todayTotalSeconds / targetSeconds).clamp(0.0, 1.0);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.xl,
+        AppSpacing.xl,
+        AppSpacing.xxl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: subject.color.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  justHitGoal
+                      ? Icons.emoji_events_rounded
+                      : Icons.check_circle_rounded,
+                  color: subject.color,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.base),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      justHitGoal ? 'Goal reached! 🎯' : 'Session logged',
+                      style: GoogleFonts.dmSans(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'You studied for ${_fmt(sessionSeconds)}',
+                      style: GoogleFonts.dmSans(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xl),
+
+          // Progress toward today's goal
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "Today's goal",
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              Text(
+                '${(progressPct * 100).round()}% complete',
+                style: GoogleFonts.dmSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.accentPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            child: LinearProgressIndicator(
+              value: progressPct,
+              minHeight: 8,
+              backgroundColor: AppColors.borderSubtle,
+              valueColor:  AlwaysStoppedAnimation(AppColors.accentPrimary),
+            ),
+          ),
+
+          const SizedBox(height: AppSpacing.lg),
+
+          // Streak + subject total row
+          Row(
+            children: [
+              Expanded(
+                child: _PayoffStat(
+                  icon: Icons.local_fire_department_rounded,
+                  iconColor: AppColors.warning,
+                  label: streak > 0 ? "Day $streak — don't break it" : 'Start a streak',
+                  value: streak > 0 ? '$streak day${streak == 1 ? '' : 's'}' : '—',
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: _PayoffStat(
+                  icon: Icons.donut_large_rounded,
+                  iconColor: subject.color,
+                  label: '${subject.shortName} today',
+                  value: _fmt(subjectTodaySeconds),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: AppSpacing.lg),
+
+          // New feature: quick note field right after the session, while
+          // it's still fresh ("struggled with LR sets"). Entirely optional.
+          TextField(
+            controller: _noteController,
+            maxLines: 2,
+            style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'Add a quick note (optional)',
+              hintStyle: GoogleFonts.dmSans(fontSize: 13, color: AppColors.textTertiary),
+              filled: true,
+              fillColor: AppColors.surfaceSubtle,
+              contentPadding: const EdgeInsets.all(AppSpacing.md),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+
+          const SizedBox(height: AppSpacing.xl),
+
+          SizedBox(
+            width: double.infinity,
+            child: PrimaryButton(
+              label: 'Nice',
+              onPressed: _finish,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PayoffStat extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String value;
+
+  const _PayoffStat({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: iconColor),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            value,
+            style: GoogleFonts.dmSans(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          Text(
+            label,
+            style: GoogleFonts.dmSans(
+              fontSize: 11,
+              color: AppColors.textSecondary,
             ),
           ),
         ],
@@ -609,15 +1059,30 @@ class _StopSheetContent extends ConsumerWidget {
 // ─── Button Widgets ───────────────────────────────────────────────────────────
 class _PrimaryTimerButton extends StatelessWidget {
   final IconData icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final Color? color;
+  // True when the button should *look* inactive even though onTap is still
+  // set (so a tap can explain why, rather than doing nothing). Defaults to
+  // the old behavior of inferring disabled style from a null onTap.
+  final bool? isDisabledStyle;
 
-  const _PrimaryTimerButton({required this.icon, required this.onTap});
+  const _PrimaryTimerButton({
+    required this.icon,
+    required this.onTap,
+    this.color,
+    this.isDisabledStyle,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final isDisabled = isDisabledStyle ?? (onTap == null);
+    final buttonColor = isDisabled
+        ? AppColors.borderMuted
+        : (color ?? AppColors.accentPrimary);
+
     return Semantics(
       button: true,
-      label: 'Toggle Timer',
+      label: isDisabled ? 'Pick a subject to start timer' : 'Toggle Timer',
       child: GestureDetector(
         onTap: onTap,
         child: Container(
@@ -625,14 +1090,16 @@ class _PrimaryTimerButton extends StatelessWidget {
           height: 72,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: AppColors.accentPrimary,
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.accentPrimary.withOpacity(0.25),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+            color: buttonColor,
+            boxShadow: isDisabled
+                ? []
+                : [
+                    BoxShadow(
+                      color: buttonColor.withValues(alpha: 0.25),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
           ),
           child: Icon(icon, color: Colors.white, size: 34),
         ),
@@ -680,12 +1147,17 @@ class _DailyProgressBar extends ConsumerWidget {
     final liveSeconds = ref.watch(timerProvider).elapsedSeconds;
     final elapsedSeconds = savedSeconds + liveSeconds;
 
-    const target = AppConstants.defaultDailyTargetSeconds;
+    // Bug 1.4: daily target is now editable from Settings instead of a
+    // hardcoded 3-hour constant.
+    final target = ref.watch(appSettingsProvider).dailyTargetSeconds;
     final progress = (elapsedSeconds / target).clamp(0.0, 1.0);
+    final targetHours = target ~/ 3600;
 
     final hours = elapsedSeconds ~/ 3600;
     final minutes = (elapsedSeconds % 3600) ~/ 60;
-    final label = hours > 0 ? '${hours}h ${minutes}m / 3h' : '${minutes}m / 3h';
+    final label = hours > 0
+        ? '${hours}h ${minutes}m / ${targetHours}h'
+        : '${minutes}m / ${targetHours}h';
 
     return AppCard(
       padding: const EdgeInsets.symmetric(
@@ -701,7 +1173,7 @@ class _DailyProgressBar extends ConsumerWidget {
               color: AppColors.cardGreen,
               borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
-            child: const Icon(
+            child:  Icon(
               Icons.schedule_rounded,
               size: 16,
               color: AppColors.success,
@@ -738,7 +1210,7 @@ class _DailyProgressBar extends ConsumerWidget {
                   child: LinearProgressIndicator(
                     value: progress,
                     backgroundColor: AppColors.borderSubtle,
-                    valueColor: const AlwaysStoppedAnimation(
+                    valueColor:  AlwaysStoppedAnimation(
                       AppColors.accentPrimary,
                     ),
                     minHeight: 5,
@@ -796,7 +1268,7 @@ class _TodayStatsCard extends ConsumerWidget {
                 value: _formatDuration(totalSeconds),
               ),
             ),
-            const VerticalDivider(
+             VerticalDivider(
               width: 1,
               thickness: 1,
               color: AppColors.borderSubtle,
@@ -808,7 +1280,7 @@ class _TodayStatsCard extends ConsumerWidget {
                 value: '$sessions',
               ),
             ),
-            const VerticalDivider(
+             VerticalDivider(
               width: 1,
               thickness: 1,
               color: AppColors.borderSubtle,
@@ -874,7 +1346,8 @@ class _StatItem extends StatelessWidget {
 
 class _BreathingBackground extends StatefulWidget {
   final bool isRunning;
-  const _BreathingBackground({required this.isRunning});
+  final Color color;
+  const _BreathingBackground({required this.isRunning, required this.color});
 
   @override
   State<_BreathingBackground> createState() => _BreathingBackgroundState();
@@ -941,7 +1414,7 @@ class _BreathingBackgroundState extends State<_BreathingBackground>
             height: 240,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.cardPurple.withOpacity(_opacityAnimation.value),
+              color: widget.color.withValues(alpha: _opacityAnimation.value),
             ),
           ),
         );

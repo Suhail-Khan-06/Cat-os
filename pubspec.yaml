@@ -23,24 +23,36 @@ dependencies:
   google_fonts: ^6.1.0
 
   # Utilities
-  intl: ^0.18.1
+  intl: ^0.20.2
   flutter_heatmap_calendar: ^1.0.5
-  flutter_local_notifications: ^17.2.3
-  timezone: ^0.9.4
+  flutter_local_notifications: ^20.1.0
+  timezone: ^0.10.1
   shared_preferences: ^2.3.2
   google_generative_ai: ^0.4.5
-  flutter_dotenv: ^5.1.0
 
 dev_dependencies:
   isar_generator: ^3.1.0+1
   flutter_test:
     sdk: flutter
-
   build_runner: ^2.4.7
   riverpod_generator: ^2.3.9
-  flutter_lints: ^3.0.0
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4 # Added the package here
 
 flutter:
   uses-material-design: true
-  assets:
-    - .env
+
+# flutter_launcher_icons config. Fix: the previous config pointed straight
+# at the raw logo export, which has almost no margin (content touches the
+# left edge and nearly touches the top) -- Android's adaptive icon mask
+# (circle/squircle, varies by launcher/OEM) was clipping the ears and the
+# tail of the "t". image_path/legacy is now a padded, fully-opaque version
+# for iOS and older Android; adaptive_icon_foreground is a further-inset,
+# transparent-background version sized to Android's adaptive icon safe
+# zone, paired with a flat black adaptive_icon_background.
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icon/cat_logo_legacy.png"
+  adaptive_icon_background: "assets/icon/cat_logo_background.png"
+  adaptive_icon_foreground: "assets/icon/cat_logo_foreground.png"

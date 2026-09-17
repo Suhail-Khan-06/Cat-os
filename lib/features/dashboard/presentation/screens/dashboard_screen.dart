@@ -14,6 +14,9 @@ import '../../../timer/providers/session_provider.dart';
 import '../../../goals/providers/goals_provider.dart';
 import '../../providers/cat_countdown_provider.dart';
 import '../../../shell/presentation/screens/shell_screen.dart';
+import '../../../../core/services/app_settings_provider.dart';
+import '../../../../core/services/profile_provider.dart';
+import '../../../more/presentation/screens/notifications_screen.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -69,7 +72,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           slivers: [
             // ── App Bar ──────────────────────────────────────────────
             SliverToBoxAdapter(
-              child: _buildAppBar(greeting, dateStr),
+              child: _buildAppBar(context, ref, greeting, dateStr),
             ),
 
             // ── Filter Chips ─────────────────────────────────────────
@@ -168,7 +171,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
-  Widget _buildAppBar(String greeting, String dateStr) {
+  Widget _buildAppBar(BuildContext context, WidgetRef ref, String greeting, String dateStr) {
+    final profile = ref.watch(profileProvider);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.base,
@@ -182,13 +187,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           Container(
             width: 42,
             height: 42,
-            decoration: const BoxDecoration(
+            decoration:  BoxDecoration(
               color: AppColors.cardPurple,
               shape: BoxShape.circle,
             ),
             child: Center(
               child: Text(
-                'S',
+                profile.initial,
                 style: GoogleFonts.dmSans(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -223,25 +228,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             ),
           ),
 
-          // Restored Production Notification Bell
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.bgCard,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Icon(
-              Icons.notifications_none_rounded,
-              color: AppColors.textSecondary,
-              size: 20,
+          // Bug 1.3: the bell used to have no action at all. It now opens
+          // real notification settings instead of being a dead icon.
+          GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+              );
+            },
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: AppColors.bgCard,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child:  Icon(
+                Icons.notifications_none_rounded,
+                color: AppColors.textSecondary,
+                size: 20,
+              ),
             ),
           ),
         ],
@@ -293,11 +307,12 @@ class _TodayCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final studiedSecondsAsync = ref.watch(todayStudySecondsProvider);
+    final streakAsync = ref.watch(streakProvider);
 
-    const targetSeconds = AppConstants.defaultDailyTargetSeconds;
+    final targetSeconds = ref.watch(appSettingsProvider).dailyTargetSeconds;
 
     return studiedSecondsAsync.when(
-      loading: () => const ColorCard(
+      loading: () =>  ColorCard(
         color: AppColors.cardPurple,
         child: SizedBox(
           height: 140,
@@ -332,7 +347,7 @@ class _TodayCard extends ConsumerWidget {
                 size: 90,
                 strokeWidth: 7,
                 progressColor: AppColors.accentPrimary,
-                trackColor: Colors.white.withOpacity(0.5),
+                trackColor: Colors.white.withValues(alpha: 0.5),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -407,25 +422,66 @@ class _TodayCard extends ConsumerWidget {
                     const SizedBox(
                       height: AppSpacing.sm,
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(
-                          AppRadius.full,
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.full,
+                            ),
+                          ),
+                          child: Text(
+                            totalSeconds == 0 ? 'Start a session' : 'Keep going',
+                            style: GoogleFonts.dmSans(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.accentPrimary,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        totalSeconds == 0 ? 'Start a session' : 'Keep going',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.accentPrimary,
-                        ),
-                      ),
+                        // Engagement fix 2.3: streak surfaced right in the
+                        // hero card, not buried a scroll away in Analytics.
+                        if (streakAsync.valueOrNull != null &&
+                            streakAsync.valueOrNull! > 0) ...[
+                          const SizedBox(width: AppSpacing.xs),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.full,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                 Icon(
+                                  Icons.local_fire_department_rounded,
+                                  size: 12,
+                                  color: AppColors.warning,
+                                ),
+                                const SizedBox(width: 2),
+                                Text(
+                                  'Day ${streakAsync.valueOrNull}',
+                                  style: GoogleFonts.dmSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
@@ -458,14 +514,14 @@ class _QuickStatsGrid extends ConsumerWidget {
       childAspectRatio: 1.45,
       children: [
         streakAsync.when(
-          loading: () => const StatCard(
+          loading: () =>  StatCard(
             label: 'Study Streak',
             value: '...',
             icon: Icons.local_fire_department_rounded,
             iconColor: AppColors.warning,
             cardColor: AppColors.cardYellow,
           ),
-          error: (_, __) => const StatCard(
+          error: (_, __) =>  StatCard(
             label: 'Study Streak',
             value: '-',
             icon: Icons.local_fire_department_rounded,
@@ -481,14 +537,14 @@ class _QuickStatsGrid extends ConsumerWidget {
           ),
         ),
         sessionsAsync.when(
-          loading: () => const StatCard(
+          loading: () =>  StatCard(
             label: 'Sessions',
             value: '...',
             icon: Icons.play_circle_outline_rounded,
             iconColor: AppColors.accentPrimary,
             cardColor: AppColors.cardPurple,
           ),
-          error: (_, __) => const StatCard(
+          error: (_, __) =>  StatCard(
             label: 'Sessions',
             value: '-',
             icon: Icons.play_circle_outline_rounded,
@@ -511,14 +567,14 @@ class _QuickStatsGrid extends ConsumerWidget {
           cardColor: AppColors.cardGreen,
         ),
         totalHoursAsync.when(
-          loading: () => const StatCard(
+          loading: () =>  StatCard(
             label: 'Today\'s Study',
             value: '...',
             icon: Icons.schedule_rounded,
             iconColor: AppColors.danger,
             cardColor: AppColors.cardPeach,
           ),
-          error: (_, __) => const StatCard(
+          error: (_, __) =>  StatCard(
             label: 'Today\'s Study',
             value: '-',
             icon: Icons.schedule_rounded,

@@ -44,7 +44,7 @@ class AppCard extends StatelessWidget {
           },
           borderRadius: BorderRadius.circular(radius),
           splashColor: AppColors.accentGlow,
-          highlightColor: AppColors.accentGlow.withOpacity(0.15),
+          highlightColor: AppColors.accentGlow.withValues(alpha: 0.15),
           child: content,
         ),
       );
@@ -55,16 +55,10 @@ class AppCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(radius),
-        border: showBorder
-            ? Border.all(color: AppColors.borderDefault, width: 1)
-            : null,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(
+          color: showBorder ? AppColors.borderDefault : AppColors.borderSubtle,
+          width: 1,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: content,
@@ -162,6 +156,7 @@ class _PrimaryButtonState extends State<PrimaryButton>
   @override
   Widget build(BuildContext context) {
     final isDisabled = widget.onPressed == null || widget.isLoading;
+    final accent = isDisabled ? AppColors.borderMuted : AppColors.accentPrimary;
 
     return GestureDetector(
       onTapDown: isDisabled ? null : (_) => _controller.forward(),
@@ -180,42 +175,32 @@ class _PrimaryButtonState extends State<PrimaryButton>
           width: widget.width,
           height: widget.height,
           decoration: BoxDecoration(
-            color: isDisabled
-                ? AppColors.accentPrimary.withOpacity(0.4)
-                : AppColors.accentPrimary,
+            color: AppColors.bgCard,
             borderRadius: BorderRadius.circular(AppRadius.full),
-            boxShadow: isDisabled
-                ? []
-                : [
-                    BoxShadow(
-                      color: AppColors.accentPrimary.withOpacity(0.30),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
+            border: Border.all(color: accent, width: 1.5),
           ),
           child: Center(
             child: widget.isLoading
-                ? const SizedBox(
+                ? SizedBox(
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(Colors.white)),
+                        valueColor: AlwaysStoppedAnimation(accent)),
                   )
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (widget.icon != null) ...[
-                        Icon(widget.icon, size: 18, color: Colors.white),
+                        Icon(widget.icon, size: 18, color: accent),
                         const SizedBox(width: AppSpacing.sm),
                       ],
                       Text(
                         widget.label,
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.spaceGrotesk(
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
                         ),
                       ),
                     ],
@@ -433,13 +418,7 @@ class StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: cardColor ?? AppColors.bgCard,
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: AppColors.borderSubtle, width: 1),
       ),
       padding: const EdgeInsets.all(AppSpacing.base),
       child: Column(
@@ -453,7 +432,7 @@ class StatCard extends StatelessWidget {
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: (iconColor ?? AppColors.accentPrimary).withOpacity(0.12),
+                    color: (iconColor ?? AppColors.accentPrimary).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
                   child: Icon(icon, size: 16, color: iconColor ?? AppColors.accentPrimary),
@@ -526,28 +505,25 @@ class AppChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: isSelected ? selectedBg : AppColors.bgCard,
           borderRadius: BorderRadius.circular(AppRadius.full),
+          border: isSelected
+              ? null
+              : Border.all(color: AppColors.borderSubtle, width: 1),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: selectedBg.withOpacity(0.25),
+                    color: selectedBg.withValues(alpha: 0.25),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
                 ]
-              : [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+              : null,
         ),
         child: Text(
           label,
-          style: GoogleFonts.dmSans(
+          style: GoogleFonts.spaceGrotesk(
             fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: isSelected ? Colors.white : AppColors.textSecondary,
+            fontWeight: FontWeight.w600,
+            color: isSelected ? Colors.black : AppColors.textSecondary,
           ),
         ),
       ),
@@ -585,7 +561,7 @@ class EmptyStateWidget extends StatelessWidget {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: AppColors.cardGreen.withOpacity(0.6),
+                color: AppColors.cardGreen.withValues(alpha: 0.6),
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, size: 36, color: AppColors.accentPrimary),
@@ -638,7 +614,7 @@ class AppLoadingWidget extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(
+           SizedBox(
             width: 32,
             height: 32,
             child: CircularProgressIndicator(
