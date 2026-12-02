@@ -18,7 +18,7 @@ A working portfolio app. Not being published; Play Console work is parked (`docs
 
 These results are from before the changes below, several of which touch the same code. Re-check them with the final sequence.
 
-## Written since, not yet run
+## Written since (automated checks passed 2026-12-03: `flutter analyze` clean, `flutter test` 138/138, SQL check 17/17; not yet tried on a device)
 | Area | Change |
 |---|---|
 | Email verification | Was never sent. Now sent on registration, with resend, cooldown and "I've verified" |

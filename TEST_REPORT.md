@@ -4,15 +4,15 @@ Two kinds of evidence are kept apart:
 - **User-run** = output you pasted from your machine (Flutter 3.50.1 / Dart 3.14.0 / Windows). Trustworthy.
 - **Not run** = I cannot execute Flutter or Gradle in my environment, so nothing I changed after your run is verified yet.
 
-## Current: v0.5.0 fix3, final (not run)
+## Current: v0.5.0 fix3, final (automated checks run 2026-12-03)
 
 | Check | Result |
 |---|---|
 | `python tool/verify_sync_sql.py` (trigger SQL in real SQLite) | **Run by me**: 17/17 passed |
 | Syntax parse (tree-sitter) of all Dart files | **Run by me**: parses. Not a compiler |
 | `.gitignore` against dummy secret files in a real git repository; scan for keys | **Run by me** (on the pre-fix3 tree; `.gitignore` unchanged since): secrets ignored, no keys found |
-| `flutter analyze` | **Not run** |
-| `flutter test` (138 expected by source count) | **Not run** |
+| `flutter analyze` | **Run 2026-12-03**: No issues found |
+| `flutter test` (138 expected by source count) | **Run 2026-12-03**: 138 passed, 0 failed |
 | Everything in the manual sequence below | **Not run** |
 | Release APK | **Not built** |
 
