@@ -1,115 +1,164 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar/isar.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'features/goals/data/models/daily_goal.dart';
-import 'core/app_globals.dart';
-import 'core/theme/app_theme.dart';
-import 'core/theme/theme_controller.dart';
-import 'features/shell/presentation/screens/shell_screen.dart';
-import 'features/timer/data/models/study_session.dart';
+import 'package:sqflite/sqflite.dart';
 
-late Isar isar;
+import 'app.dart';
+import 'core/cloud/firebase_config.dart';
+import 'core/db/app_database.dart';
+import 'core/providers.dart';
+import 'core/theme/app_theme.dart';
+import 'features/account/firebase_auth_service.dart';
+import 'features/account/firestore_cloud_store.dart';
+import 'features/settings/reminder_sync.dart';
+import 'features/sync/sync_controller.dart';
+import 'features/timer/timer_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final dir = await getApplicationDocumentsDirectory();
+  // Uncaught async errors must not be silent in debug, and must not crash
+  // the release app.
+  PlatformDispatcher.instance.onError = (error, stack) {
+    if (kDebugMode) debugPrint('Uncaught: $error\n$stack');
+    return true;
+  };
 
-  isar = await Isar.open(
-    [
-      StudySessionSchema,
-      DailyGoalSchema,
-    ],
-    directory: dir.path,
-  );
+  _registerFontLicenses();
 
-  // Apply any previously-chosen theme before the first frame paints. This
-  // is a fast local SharedPreferences read (unlike the notification
-  // permission dialog below, which needs a live Activity and can be slow
-  // or hang) -- awaiting it here is safe and avoids a visible flash of the
-  // default Matiks Green theme before switching to whatever was actually
-  // selected, which would otherwise happen on every cold launch.
-  final prefs = await SharedPreferences.getInstance();
-  final savedThemeId = prefs.getString(themeIdPrefsKey);
-  final resolvedTheme = savedThemeId != null
-      ? AppThemes.byId(savedThemeId)
-      : AppThemes.matiksGreen;
-  applyThemePalette(resolvedTheme);
-
-  // Fix: BrutalCoachService().init() used to be awaited here, before
-  // runApp(). It requests notification + exact-alarm permissions, which
-  // needs a live Activity to show the system permission dialog. On a cold
-  // launch from a freshly installed release APK, that dialog can fail to
-  // resolve, and since this was awaited before runApp() was ever called,
-  // the app never painted a single frame -- it just sat on the native
-  // splash screen forever with no error shown.
-  //
-  // Notification setup now happens after the UI is already on screen (see
-  // ShellScreen.initState), wrapped in a timeout, so a slow or stuck
-  // permission dialog can never block the app from starting.
-
-  await SystemChrome.setPreferredOrientations([
+  await SystemChrome.setPreferredOrientations(const [
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF0A0A0A),
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
+  final SharedPreferences prefs;
+  final Database db;
+  try {
+    prefs = await SharedPreferences.getInstance();
+    db = await AppDatabase.open();
+  } catch (e) {
+    runApp(_StartupError(error: e));
+    return;
+  }
 
-  // Create the ProviderContainer explicitly so we can:
-  // 1. Expose it as appProviderContainer for notification action callbacks
-  //    (which have no BuildContext or WidgetRef available).
-  // 2. Seed the theme provider with the already-resolved id, avoiding the
-  //    one-frame flicker that happened when ActiveThemeNotifier started at
-  //    the default and corrected itself a frame later.
-  appProviderContainer = ProviderContainer(
-    overrides: [
-      activeThemeIdProvider.overrideWith(
-        (ref) => ActiveThemeNotifier(initialId: resolvedTheme.id),
-      ),
-    ],
-  );
+  final container = ProviderContainer(overrides: [
+    prefsProvider.overrideWithValue(prefs),
+    databaseProvider.overrideWithValue(db),
+    ...await _cloudOverrides(),
+  ]);
 
-  runApp(
-    UncontrolledProviderScope(
-      container: appProviderContainer,
-      child: const CatOSApp(),
-    ),
-  );
+  runApp(UncontrolledProviderScope(
+    container: container,
+    child: const CatOsApp(),
+  ));
+
+  unawaited(_initNotifications(container));
 }
 
-class CatOSApp extends ConsumerWidget {
-  const CatOSApp({super.key});
+/// Cloud sync is optional. With no Firebase configuration (or if Firebase
+/// fails to initialise) the app simply runs as a guest-only app: the default
+/// providers are the "not set up" implementations.
+Future<List<Override>> _cloudOverrides() async {
+  if (!FirebaseConfig.isConfigured) return const [];
+  try {
+    await Firebase.initializeApp(
+      options: const FirebaseOptions(
+        apiKey: FirebaseConfig.apiKey,
+        appId: FirebaseConfig.appId,
+        messagingSenderId: FirebaseConfig.messagingSenderId,
+        projectId: FirebaseConfig.projectId,
+      ),
+    );
+    // SQLite is the offline store. A second on-device cache would only
+    // duplicate data and hide sync problems.
+    FirebaseFirestore.instance.settings =
+        const Settings(persistenceEnabled: false);
+    return [
+      authServiceProvider.overrideWithValue(FirebaseAuthService()),
+      cloudStoreFactoryProvider
+          .overrideWithValue((uid) => FirestoreCloudStore(uid)),
+    ];
+  } catch (e) {
+    if (kDebugMode) debugPrint('Firebase init failed: $e');
+    return const [];
+  }
+}
+
+/// Adds the bundled fonts' SIL Open Font Licence texts to the licences page.
+void _registerFontLicenses() {
+  const fonts = {
+    'DM Sans': 'assets/fonts/OFL-DMSans.txt',
+    'Barlow Condensed': 'assets/fonts/OFL-BarlowCondensed.txt',
+  };
+  LicenseRegistry.addLicense(() async* {
+    for (final entry in fonts.entries) {
+      final text = await rootBundle.loadString(entry.value);
+      yield LicenseEntryWithLineBreaks([entry.key], text);
+    }
+  });
+}
+
+/// Runs after the first frame is requested so a slow notification plugin can
+/// never delay launch. Everything here is best-effort.
+Future<void> _initNotifications(ProviderContainer container) async {
+  final service = container.read(notificationServiceProvider);
+  final timer = container.read(timerProvider.notifier);
+
+  await service.init(onAction: (id) => unawaited(timer.handleNotificationAction(id)));
+
+  // Re-plan reminders now that the plugin is ready.
+  container.invalidate(reminderSyncProvider);
+
+  await timer.syncNotification();
+
+  // Cold start from a notification button (e.g. Pause tapped while the
+  // process was dead): apply it now that the timer state is restored.
+  final launchAction = await service.launchActionId();
+  if (launchAction != null) {
+    await timer.handleNotificationAction(launchAction);
+  }
+}
+
+class _StartupError extends StatelessWidget {
+  const _StartupError({required this.error});
+  final Object error;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // AppColors fields are mutated in place on theme switch (see
-    // theme_controller.dart) -- most screens read them directly rather than
-    // through a provider, so nothing forces those screens to actually
-    // re-run build() on their own when a switch happens. Watching the
-    // active theme id here and keying ShellScreen with it forces a full
-    // teardown/rebuild of everything below MaterialApp when it changes, so
-    // every screen picks up the freshly mutated colors. Keying ShellScreen
-    // itself (not MaterialApp) means the Navigator above it -- and any open
-    // routes/sheets -- survive a theme switch untouched, and the current
-    // bottom-nav tab is preserved too, since shellIndexProvider's state
-    // lives in the ProviderContainer, not in ShellScreen's own widget state.
-    final themeId = ref.watch(activeThemeIdProvider);
-
+  Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'CAT OS',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
-      home: ShellScreen(key: ValueKey(themeId)),
+      home: Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('CAT OS could not start',
+                    style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 12),
+                const Text(
+                  'Your data could not be opened. Please restart the app. If '
+                  'this keeps happening, free some storage space and try '
+                  'again. Your data has not been deleted.',
+                ),
+                if (kDebugMode) ...[
+                  const SizedBox(height: 12),
+                  Text('$error'),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

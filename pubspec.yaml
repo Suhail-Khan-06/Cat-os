@@ -1,58 +1,88 @@
 name: cat_os
-description: Personal operating system for CAT preparation.
+description: A study operating system for CAT aspirants - focus timer, daily tasks, mock tracking and honest analytics. Offline-first, with optional cloud sync.
 publish_to: "none"
-version: 1.0.0+1
+# Keep in sync with lib/core/constants.dart (kAppVersion).
+version: 0.5.0+6
 
 environment:
-  sdk: ">=3.1.0 <4.0.0"
+  sdk: ">=3.14.0 <4.0.0"
+  flutter: ">=3.50.0"
 
 dependencies:
-  isar: ^3.1.0+1
-  isar_flutter_libs: ^3.1.0+1
   flutter:
     sdk: flutter
 
-  # State management
-  flutter_riverpod: ^2.4.9
-  riverpod_annotation: ^2.3.3
+  # Material 3 widgets. Since Flutter 3.50 package:flutter/material.dart is
+  # deprecated in favour of this standalone package.
+  material_ui: ^1.12.0
 
-  # Database
-  path_provider: ^2.1.2
+  # State management (pinned to 2.x on purpose: the code only uses Notifier /
+  # AsyncNotifier / Provider APIs that also exist in 3.x, but 2.6.1 is the
+  # version this project was written and reviewed against).
+  flutter_riverpod: ^2.6.1
 
-  # Typography
-  google_fonts: ^6.1.0
+  # Local database (plain SQLite, no code generation).
+  sqflite: ^2.4.2
+  path: ^1.9.1
+  path_provider: ^2.1.5
 
-  # Utilities
+  # Settings + the in-flight timer state.
+  shared_preferences: ^2.5.3
+
+  # Formatting.
   intl: ^0.20.2
-  flutter_heatmap_calendar: ^1.0.5
+
+  # Study reminder + ongoing timer notification.
   flutter_local_notifications: ^20.1.0
   timezone: ^0.10.1
-  shared_preferences: ^2.3.2
-  google_generative_ai: ^0.4.5
+
+  # Backup export / import.
+  share_plus: ^10.1.4
+  file_picker: ^10.3.3
+
+  # Optional cloud account + sync (Firebase Spark plan, no billing). The app
+  # runs without any Firebase configuration; see docs/FIREBASE_SETUP.md.
+  firebase_core: ^5.1.0
+  firebase_auth: ^7.1.0
+  cloud_firestore: ^7.1.0
+  google_sign_in: ^7.2.0
 
 dev_dependencies:
-  isar_generator: ^3.1.0+1
   flutter_test:
     sdk: flutter
-  build_runner: ^2.4.7
-  riverpod_generator: ^2.3.9
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.14.4 # Added the package here
 
 flutter:
   uses-material-design: true
 
-# flutter_launcher_icons config. Fix: the previous config pointed straight
-# at the raw logo export, which has almost no margin (content touches the
-# left edge and nearly touches the top) -- Android's adaptive icon mask
-# (circle/squircle, varies by launcher/OEM) was clipping the ears and the
-# tail of the "t". image_path/legacy is now a padded, fully-opaque version
-# for iOS and older Android; adaptive_icon_foreground is a further-inset,
-# transparent-background version sized to Android's adaptive icon safe
-# zone, paired with a flat black adaptive_icon_background.
-flutter_launcher_icons:
-  android: "launcher_icon"
-  ios: true
-  image_path: "assets/icon/cat_logo_legacy.png"
-  adaptive_icon_background: "assets/icon/cat_logo_background.png"
-  adaptive_icon_foreground: "assets/icon/cat_logo_foreground.png"
+  # Font licences, shown on the in-app licences page (see main.dart).
+  assets:
+    - assets/fonts/OFL-DMSans.txt
+    - assets/fonts/OFL-BarlowCondensed.txt
+
+  # DM Sans (SIL OFL 1.1), static instances bundled so the app never needs the
+  # network to render text. License: assets/fonts/OFL-DMSans.txt
+  fonts:
+    - family: DMSans
+      fonts:
+        - asset: assets/fonts/DMSans-Regular.ttf
+        - asset: assets/fonts/DMSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/DMSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/DMSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/DMSans-ExtraBold.ttf
+          weight: 800
+
+    # Barlow Condensed (SIL OFL 1.1): display face for numbers and titles. It
+    # has a real `tnum` feature, so the timer digits stay the same width.
+    # License: assets/fonts/OFL-BarlowCondensed.txt
+    - family: BarlowCondensed
+      fonts:
+        - asset: assets/fonts/BarlowCondensed-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/BarlowCondensed-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/BarlowCondensed-ExtraBold.ttf
+          weight: 800

@@ -1,0 +1,29 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+      - run: flutter --version
+      # Runs the app's real v1->v3 migrations and change-tracking triggers in SQLite.
+      - run: python3 tool/verify_sync_sql.py
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Debug build proves the Gradle/Android config compiles. Release needs
+      # signing secrets and is built locally (see SETUP.md).
+      - run: flutter build apk --debug

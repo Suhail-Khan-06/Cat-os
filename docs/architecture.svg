@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="716" viewBox="0 0 1200 716">
+<rect width="1200" height="716" fill="#0F1114"/>
+<text x="40" y="48" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="28" font-weight="700" fill="#E8EAED" text-anchor="start">CAT OS architecture</text>
+<text x="40" y="70" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="15" font-weight="400" fill="#A9B0B8" text-anchor="start">SQLite is the source of truth. The cloud is an optional mirror.</text>
+<rect x="40" y="92" width="770" height="586" rx="6" fill="none" stroke="#3A4048" stroke-width="1.5" />
+<text x="60" y="118" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#FFD93D" text-anchor="start">On the phone: works fully offline</text>
+<rect x="860" y="92" width="300" height="586" rx="6" fill="none" stroke="#3A4048" stroke-width="1.5" />
+<text x="880" y="118" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#FFD93D" text-anchor="start">Optional cloud: Firebase Spark plan</text>
+<rect x="60" y="132" width="730" height="84" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="78" y="158" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#E8EAED" text-anchor="start">Screens</text>
+<text x="78" y="182" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">Today · Focus · Plan (tasks, syllabus) · Mocks · Stats · Settings · Account</text>
+<text x="78" y="204" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">Flutter, material_ui, bundled DM Sans + Barlow Condensed; one-tap start, 48 dp targets</text>
+<rect x="60" y="228" width="730" height="76" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="78" y="254" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#E8EAED" text-anchor="start">State</text>
+<text x="78" y="278" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">Riverpod Notifiers: sessions · tasks · mocks · topics · settings · timer · sync controller</text>
+<rect x="60" y="316" width="730" height="94" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="78" y="342" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#E8EAED" text-anchor="start">Pure logic (unit-tested without a database)</text>
+<text x="78" y="366" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">ActiveSession · StudyStats · MockInsights · TopicProgress · BackupCodec</text>
+<text x="78" y="388" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">SyncEngine · remote applier · last-writer-wins decision</text>
+<rect x="60" y="422" width="730" height="128" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="78" y="448" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#E8EAED" text-anchor="start">Data</text>
+<rect x="78" y="460" width="300" height="76" rx="6" fill="#0F1114" stroke="#3A4048" stroke-width="1.5" />
+<text x="92" y="484" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#E8EAED" text-anchor="start">Repositories → SQLite</text>
+<text x="92" y="504" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">5 tables, versioned migrations v1→v3</text>
+<text x="92" y="522" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">sync_outbox · sync_meta</text>
+<rect x="392" y="460" width="206" height="76" rx="6" fill="#0F1114" stroke="#3A4048" stroke-width="1.5" />
+<text x="406" y="484" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#E8EAED" text-anchor="start">SQL triggers</text>
+<text x="406" y="504" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">each insert/update/delete</text>
+<text x="406" y="522" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">queues one outbox row</text>
+<rect x="612" y="460" width="164" height="76" rx="6" fill="#0F1114" stroke="#3A4048" stroke-width="1.5" />
+<text x="626" y="484" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#E8EAED" text-anchor="start">SharedPreferences</text>
+<text x="626" y="504" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">settings, running timer</text>
+<line x1="378" y1="498" x2="392" y2="498" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="392" y1="498" x2="382.9955289764732" y2="493.6503446588877" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="392" y1="498" x2="382.9955289764732" y2="502.3496553411123" stroke="#A9B0B8" stroke-width="2.5"/>
+<rect x="60" y="562" width="730" height="96" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="78" y="588" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#E8EAED" text-anchor="start">Platform</text>
+<text x="78" y="612" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">Local notifications: timer controls and the optional daily reminder</text>
+<text x="78" y="634" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="400" fill="#A9B0B8" text-anchor="start">No network needed</text>
+<rect x="880" y="134" width="260" height="150" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="896" y="160" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#E8EAED" text-anchor="start">Firebase Authentication</text>
+<text x="896" y="182" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">Email + password</text>
+<text x="896" y="200" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">Google Sign-In</text>
+<text x="896" y="224" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">Guest mode = no account:</text>
+<text x="896" y="242" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">everything stays on the phone</text>
+<rect x="880" y="306" width="260" height="188" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="896" y="332" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#E8EAED" text-anchor="start">Cloud Firestore</text>
+<text x="896" y="354" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#FFD93D" text-anchor="start">users/{uid}/records/{table~id}</text>
+<text x="896" y="376" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">one document per record,</text>
+<text x="896" y="394" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">deletes kept as tombstones</text>
+<text x="896" y="418" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">Security rules: owner only,</text>
+<text x="896" y="436" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">shape-validated writes,</text>
+<text x="896" y="454" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">everything else denied</text>
+<rect x="880" y="516" width="260" height="120" rx="6" fill="#181B20" stroke="#3A4048" stroke-width="1.5" />
+<text x="896" y="542" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#E8EAED" text-anchor="start">Free-tier limits (per day)</text>
+<text x="896" y="564" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">1 GiB stored · 50k reads</text>
+<text x="896" y="582" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">20k writes · 20k deletes</text>
+<text x="896" y="606" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">No Functions, no Storage:</text>
+<text x="896" y="624" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">nothing here needs billing</text>
+<line x1="790" y1="172" x2="880" y2="172" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="880" y1="172" x2="870.9955289764732" y2="167.6503446588877" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="880" y1="172" x2="870.9955289764732" y2="176.3496553411123" stroke="#FFD93D" stroke-width="2.5"/>
+<text x="796" y="160" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#FFD93D" text-anchor="start">sign in</text>
+<line x1="790" y1="370" x2="880" y2="370" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="880" y1="370" x2="870.9955289764732" y2="365.6503446588877" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="880" y1="370" x2="870.9955289764732" y2="374.3496553411123" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="880" y1="392" x2="790" y2="392" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="790" y1="392" x2="799.0044710235268" y2="396.3496553411123" stroke="#FFD93D" stroke-width="2.5"/>
+<line x1="790" y1="392" x2="799.0044710235268" y2="387.6503446588877" stroke="#FFD93D" stroke-width="2.5"/>
+<text x="806" y="352" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#FFD93D" text-anchor="start">push</text>
+<text x="796" y="414" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#FFD93D" text-anchor="start">pull</text>
+<line x1="425" y1="304" x2="425" y2="316" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="425" y1="316" x2="429.3496553411123" y2="306.9955289764732" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="425" y1="316" x2="420.6503446588877" y2="306.9955289764732" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="425" y1="410" x2="425" y2="422" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="425" y1="422" x2="429.3496553411123" y2="412.9955289764732" stroke="#A9B0B8" stroke-width="2.5"/>
+<line x1="425" y1="422" x2="420.6503446588877" y2="412.9955289764732" stroke="#A9B0B8" stroke-width="2.5"/>
+<text x="40" y="704" font-family="DM Sans, Arial, Helvetica, sans-serif" font-size="13" font-weight="400" fill="#A9B0B8" text-anchor="start">Sync order: pull, apply with last-writer-wins by each record's updated_at, then push what is still queued.</text>
+</svg>

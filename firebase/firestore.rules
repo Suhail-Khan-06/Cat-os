@@ -1,0 +1,37 @@
+  rules_version = '2';
+
+  // CAT OS data model: users/{uid}/records/{table}~{id}
+  // Every document is one study record (a session, task, mock, ...). The rules
+  // let a signed-in person read and write ONLY their own users/{uid} subtree,
+  // and only documents of the shape the app writes. Everything else is denied.
+  service cloud.firestore {
+    match /databases/{database}/documents {
+
+      function isOwner(uid) {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function validRecord(recordId, d) {
+        return d.keys().hasOnly(['t', 'id', 'u', 'del', 'p', 's'])
+          && d.keys().hasAll(['t', 'id', 'u', 'del', 'p', 's'])
+          && d.t in ['study_sessions', 'recurring_tasks', 'tasks', 'mock_tests',
+                    'topic_progress', 'settings']
+          && d.id is string && d.id.size() > 0 && d.id.size() <= 120
+          && recordId == d.t + '~' + d.id
+          && d.u is int
+          && d.del is bool
+          && d.s == request.time
+          && (d.p == null || (d.p is map && d.p.size() <= 20));
+      }
+
+      match /users/{uid}/records/{recordId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validRecord(recordId, request.resource.data);
+      }
+
+      // Default deny.
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+  }
